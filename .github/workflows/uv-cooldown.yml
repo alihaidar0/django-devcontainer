@@ -7,12 +7,14 @@
 #  but only when the registry reports a publication date. The uv image comes
 #  from ghcr.io, which does not, so Dependabot opens uv PRs at once and logs
 #  "Cooldown was not applied". This check reads the push date of the same uv
-#  version on Docker Hub (identical image, identical digest) and fails while it
-#  is younger than 7 days. Re-run it once the date it prints has passed.
+#  version on Docker Hub (identical image, identical digest) and, while it is
+#  younger than 7 days, raises a warning with the exact UTC time from which it
+#  may be merged. The check itself stays green: the warning is on the run page
+#  (annotation + summary). It only turns red when the age cannot be determined
+#  (Docker Hub unreachable, tag missing), so a silent pass is impossible.
 #
 #  NOT a required check: it is a signal for the monthly review, not a gate on
-#  every PR. It only fails when the uv pin in the PR is itself younger than the
-#  cooldown, so ordinary PRs stay green. Needs no secrets.
+#  every PR. Needs no secrets.
 # ============================================================
 
 name: uv cooldown
@@ -44,5 +46,5 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: The pinned uv release is at least 7 days old
+      - name: Warn while the pinned uv release is younger than 7 days
         run: bash .github/scripts/check-uv-cooldown.sh docker/Dockerfile.dev 7
