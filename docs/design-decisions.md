@@ -122,7 +122,9 @@ Why this repository works the way it does. Each entry says what was decided, why
 
 - **Decision:** GitHub Actions, the python and uv images and the tool pins are checked weekly after a 7-day cooldown, with no version ignored except Python minors and majors (decision 3). Each ecosystem is grouped; majors arrive alone; up to 10 PRs stay open. Dependabot security updates are on.
 - **Why:** the cooldown lets a compromised or broken release be pulled upstream before it reaches a PR. With `develop` as the default branch, security PRs also land on `develop`, so every update is tested before it reaches `main`. A monthly review matches the monthly release.
-- **Where:** `.github/dependabot.yml`.
+- **The uv exception:** the uv image comes from `ghcr.io`, which gives Dependabot no publication date, so the cooldown cannot apply to it and each `docker` run logs "Cooldown was not applied". `uv-cooldown.yml` makes up for it: a non-required check on PRs into `develop` that fails while the pinned uv version was pushed to Docker Hub (`astral/uv`, same image and digest) less than 7 days ago.
+- **Rejected:** pulling uv from Docker Hub (`FROM astral/uv:…`), which would make the warning disappear: `django-template` and every project generated from it parse `FROM ghcr.io/astral-sh/uv:X.Y.Z@…` (decision on the runtime contract), so it would be a breaking change across repositories for a warning. Leaving the gap and relying on the owner to read the release date in each uv PR: a check does not forget.
+- **Where:** `.github/dependabot.yml`, `.github/workflows/uv-cooldown.yml`, `.github/scripts/check-uv-cooldown.sh`.
 
 ### 18. Rulesets, secrets and labels
 

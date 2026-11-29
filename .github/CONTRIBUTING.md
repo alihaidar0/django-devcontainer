@@ -331,6 +331,7 @@ The VS Code *Code Spell Checker* extension (recommended in
 | [`labels.yml`](workflows/labels.yml) | Syncs [`labels.yml`](labels.yml) when it changes on `develop`; PRs get a dry run; labels not in the file are kept |
 | [`pr-labels.yml`](workflows/pr-labels.yml) | Adds labels to a PR from its Conventional Commit title (`feat` → `enhancement`, `fix` → `bug`, `docs` → `documentation`, `ci` → `ci`, other types → `chore`, scope `deps` / `docker`, `!` → `breaking change`, `develop` → `main` → `release`). It only adds, never removes, and skips Dependabot (which labels itself) |
 | [`dependency-drift.yml`](workflows/dependency-drift.yml) | Mondays 05:47 UTC: one issue for the PostgreSQL major, the Debian release, the Python minor, the actionlint and zizmor versions in `lint.yml`, the Starship version in `shell_setup.sh` and the Dockerfile syntax frontend that are behind upstream (Python is compared with what **Django supports**, not with the newest Python; Starship with the newest release that is 7 days old); closes itself when current |
+| [`uv-cooldown.yml`](workflows/uv-cooldown.yml) | PRs into `develop`: check `uv release age` fails while the uv version pinned in the Dockerfile was pushed less than 7 days ago (date read from Docker Hub). Not a required check; see §4 |
 
 Required secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, a Docker Hub personal
 access token. `docker.yml` publishes the image with it and `dockerhub-description.yml`
@@ -381,10 +382,19 @@ Weekly (Monday 09:00 UTC), PRs against **`develop`**, **7-day cooldown**:
 - **Security updates:** the *Dependabot security updates* setting is on —
   GitHub opens those PRs against the default branch, which is `develop`, so
   `Image tests` checks them before release like every other update.
-- **The uv image gets no cooldown:** `ghcr.io` gives Dependabot no publication
-  date, so its uv PRs say "Cooldown could not be applied" and can propose a
-  release that is a day old. Read the release date in the PR and merge it only
-  once the release is 7 days old.
+- **The uv image's cooldown is enforced by a check, not by Dependabot:** `ghcr.io`
+  gives Dependabot no publication date, so every `docker` run logs the warning
+  "Cooldown was not applied" (Dependabot tab → Recent jobs) and its uv PRs can
+  propose a release that is a day old. The warning is expected and harmless for
+  the `python` image, which Docker Hub dates correctly. To make up for it,
+  [`uv-cooldown.yml`](workflows/uv-cooldown.yml) runs
+  [`scripts/check-uv-cooldown.sh`](scripts/check-uv-cooldown.sh) on every PR into
+  `develop`: it reads when the same uv version was pushed to Docker Hub
+  (`astral/uv`, identical image and digest) and fails with the date from which the
+  PR may be merged while the release is younger than 7 days. The check is not
+  required, so it never blocks merging by itself: re-run it (or let Dependabot
+  rebase the PR) after that date and it turns green. The `FROM` line itself stays on
+  `ghcr.io` because `django-template` parses that exact format.
 - `tests/smoke.sh` verifies every pin in `requirements-tools.txt` is exactly
   what's installed, so a tool PR can't silently resolve to another version.
 - Every label Dependabot applies must exist in [`labels.yml`](labels.yml). The file
@@ -465,6 +475,7 @@ Node is repository tooling only and never enters the image.
 | `scripts/test-release-notes.sh` | Tests the title handling of `release-notes.sh` (section mapping, scopes, breaking changes, titles read from merge commits), run by `Lint` |
 | `scripts/check-rebuild.sh` | Weekly: does the published `latest` have apt upgrades? |
 | `scripts/test-check-rebuild.sh` | Tests `check-rebuild.sh` with stubbed `docker` and `curl`, run by `Lint` |
+| `scripts/check-uv-cooldown.sh` | Is the pinned uv release at least 7 days old? (age read from Docker Hub; run by `uv-cooldown.yml`) |
 | `scripts/check_drift.py` | Compares `PG_MAJOR`, the Debian release, the Python minor (vs Django's supported Pythons on PyPI), the actionlint, zizmor and Starship pins and the Dockerfile syntax frontend with upstream |
 | `scripts/release-notes.sh` | Release notes: commits since the previous release, grouped by type |
 | `vex.openvex.json` | OpenVEX statements read by the Trivy scan (§3) |
@@ -481,3 +492,4 @@ Node is repository tooling only and never enters the image.
 | `workflows/dockerhub-description.yml` | README → Docker Hub |
 | `workflows/labels.yml` | `labels.yml` → GitHub labels |
 | `workflows/pr-labels.yml` | Labels a PR from its title |
+| `workflows/uv-cooldown.yml` | `uv release age` — the 7-day cooldown for the uv image, which Dependabot cannot apply |

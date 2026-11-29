@@ -279,7 +279,8 @@ django-devcontainer/
 │   │   ├── lint.yml                 # hadolint · ShellCheck · actionlint · zizmor · format · README sync · cspell · markdownlint
 │   │   ├── dockerhub-description.yml# README.md → Docker Hub
 │   │   ├── labels.yml               # labels.yml → GitHub labels
-│   │   └── pr-labels.yml            # Labels a PR from its Conventional Commit title
+│   │   ├── pr-labels.yml            # Labels a PR from its Conventional Commit title
+│   │   └── uv-cooldown.yml          # 7-day cooldown check for the uv image (Dependabot cannot date ghcr.io)
 │   ├── rulesets/                    # Rulesets as importable JSON (protect-main, protect-develop, protect-tags)
 │   ├── scripts/                     # Helper scripts and their tests: tag reservation, release notes,
 │   │                                #   weekly rebuild check, drift check, README sync, Docker Hub page (see CONTRIBUTING)
