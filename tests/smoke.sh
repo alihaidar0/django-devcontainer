@@ -50,8 +50,8 @@ tool "uv"               uv --version
 tool "uvx"              uvx --version
 tool "pre-commit"       pre-commit --version
 tool "watchfiles"       watchfiles --version
-tool "psql 18"          bash -c 'psql --version | grep -E " 18\."'
-tool "pg_dump 18"       bash -c 'pg_dump --version | grep -E " 18\."'
+tool "psql 19"          bash -c 'psql --version | grep -E " 19\."'
+tool "pg_dump 19"       bash -c 'pg_dump --version | grep -E " 19\."'
 tool "pg_config (libpq headers, for psycopg[c])" pg_config --version
 tool "redis-cli"        redis-cli --version
 tool "git"              git --version

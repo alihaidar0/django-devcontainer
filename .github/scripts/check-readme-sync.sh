@@ -155,13 +155,13 @@ grep -qE '^ARG PG_MAJOR=[0-9]+$' "${dockerfile}" \
 first_python="$(grep -E '^FROM python:' "${dockerfile}" | head -1 || true)"
 [[ "${first_python}" =~ ^FROM\ python:[0-9]+\.[0-9]+\.[0-9]+ ]] \
   || fail "Contract: the first 'FROM python:' line in ${dockerfile} must read FROM python:X.Y.Z… (got '${first_python}')."
-grep -qE '^FROM ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+@sha256:' "${dockerfile}" \
-  || fail "Contract: ${dockerfile} needs 'FROM ghcr.io/astral-sh/uv:X.Y.Z@sha256:…' (django-template parses it)."
+grep -qE '^FROM astral/uv:[0-9]+\.[0-9]+\.[0-9]+@sha256:' "${dockerfile}" \
+  || fail "Contract: ${dockerfile} needs 'FROM astral/uv:X.Y.Z@sha256:…' (django-template parses it)."
 for contract_alias in pm pmr pms pmm pmmk pmcs pmt pmsu; do
   grep -qE "^alias ${contract_alias}=" "${aliases_script}" \
     || fail "Contract: ${aliases_script} must define 'alias ${contract_alias}=' on its own line (django-template uses it)."
 done
-for contract_text in 'Parsed by django-template' 'ARG PG_MAJOR=NN' 'FROM ghcr.io/astral-sh/uv:X.Y.Z@' 'check-image-contract.sh'; do
+for contract_text in 'Parsed by django-template' 'ARG PG_MAJOR=NN' 'FROM astral/uv:X.Y.Z@' 'check-image-contract.sh'; do
   grep -qF -- "${contract_text}" "${readme}" \
     || fail "README must document the contract: '${contract_text}' is missing from 'Parsed by django-template'."
 done
