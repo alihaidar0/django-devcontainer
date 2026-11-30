@@ -122,9 +122,9 @@ Why this repository works the way it does. Each entry says what was decided, why
 
 - **Decision:** GitHub Actions, the python and uv images and the tool pins are checked weekly after a 7-day cooldown, with no version ignored except Python minors and majors (decision 3). Each ecosystem is grouped; majors arrive alone; up to 10 PRs stay open. Dependabot security updates are on.
 - **Why:** the cooldown lets a compromised or broken release be pulled upstream before it reaches a PR. With `develop` as the default branch, security PRs also land on `develop`, so every update is tested before it reaches `main`. A monthly review matches the monthly release.
-- **The uv exception:** the uv image comes from `ghcr.io`, which gives Dependabot no publication date, so the cooldown cannot apply to it and each `docker` run logs "Cooldown was not applied". `uv-cooldown.yml` makes up for it: a non-required check on PRs into `develop` that raises a warning, with the exact UTC time the PR may be merged, while the pinned uv version was pushed to Docker Hub (`astral/uv`, same image and digest) less than 7 days ago. It is a warning and not a failure because the check is advisory (a red mark on a PR that is otherwise fine reads as broken); it still fails when the age cannot be read, so it never passes silently.
-- **Rejected:** pulling uv from Docker Hub (`FROM astral/uv:…`), which would make the warning disappear: `django-template` and every project generated from it parse `FROM ghcr.io/astral-sh/uv:X.Y.Z@…` (decision on the runtime contract), so it would be a breaking change across repositories for a warning. Leaving the gap and relying on the owner to read the release date in each uv PR: a check does not forget.
-- **Where:** `.github/dependabot.yml`, `.github/workflows/uv-cooldown.yml`, `.github/scripts/check-uv-cooldown.sh`.
+- **uv comes from Docker Hub:** Dependabot reads publication dates only from Docker Hub, so the cooldown applies to the uv image only when it is pulled from there (`FROM astral/uv:…`, Astral's own image; the digest equals the one on `ghcr.io`).
+- **Rejected:** pulling uv from `ghcr.io` with a separate pull-request check for the release age: Dependabot still logged "Cooldown was not applied" and proposed releases at once, and an advisory check does not hold a pull request back.
+- **Where:** `.github/dependabot.yml`, the `FROM` lines of `docker/Dockerfile.dev`.
 
 ### 18. Rulesets, secrets and labels
 
@@ -142,7 +142,7 @@ Why this repository works the way it does. Each entry says what was decided, why
 
 ### 20. The contract with `django-template`
 
-- **Decision:** four formats are read by the template's weekly check and are part of the runtime contract: `ARG PG_MAJOR=NN`, the first `FROM python:X.Y.Z…`, `FROM ghcr.io/astral-sh/uv:X.Y.Z@…`, and one `alias name=` per line. Changing one needs a matching change in the template in the same release; removing a tool or alias is a breaking change (`feat!:`).
+- **Decision:** four formats are read by the template's weekly check and are part of the runtime contract: `ARG PG_MAJOR=NN`, the first `FROM python:X.Y.Z…`, `FROM astral/uv:X.Y.Z@…`, and one `alias name=` per line. Changing one needs a matching change in the template in the same release; removing a tool or alias is a breaking change (`feat!:`).
 - **Where:** the "Parsed by django-template" table in the README, enforced by `check-readme-sync.sh`.
 
 ## Deliberately not done

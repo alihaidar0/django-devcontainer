@@ -4,7 +4,7 @@
 > [`django-template`](https://github.com/alihaidar0/django-template).
 > **Pulled, never built, on your laptop.**
 
-Python 3.15 · uv · pre-commit · PostgreSQL 18 client · gettext · GitHub CLI · Starship — **non-root, multi-arch**
+Python 3.15 · uv · pre-commit · PostgreSQL 19 client · gettext · GitHub CLI · Starship — **non-root, multi-arch**
 
 [![Docker](https://github.com/alihaidar0/django-devcontainer/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/alihaidar0/django-devcontainer/actions/workflows/docker.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/alihaidar199527/django-devcontainer)](https://hub.docker.com/r/alihaidar199527/django-devcontainer)
@@ -65,7 +65,7 @@ image carries the **environment** and nothing a project pins for itself.
 | **Packages** | uv + uvx | Pinned version, copied from the official uv image. uv is the installer; there is no `pip` |
 | **Git hooks** | pre-commit | The template's post-create step runs `pre-commit install`; hooks pin their own tool versions |
 | **Worker reload** | watchfiles | The template's celery service restarts the worker with it on code changes |
-| **Database** | PostgreSQL **18** client (`psql`, `pg_dump`, `pg_isready`) + libpq headers | From the official PGDG repo — matches the template's Postgres 18. The headers build `psycopg[c]` |
+| **Database** | PostgreSQL **19** client (`psql`, `pg_dump`, `pg_isready`) + libpq headers | From the official PGDG repo — matches the template's Postgres 19. The headers build `psycopg[c]` |
 | **Cache / queue** | redis-cli | Inspect the cache or the Celery broker |
 | **i18n** | GNU gettext | Django's `makemessages` and `compilemessages` |
 | **Build** | build-essential | For the rare package without a prebuilt wheel |
@@ -116,7 +116,7 @@ in the same release, and `Lint` here fails if the format drifts.
 | --- | --- | --- |
 | `ARG PG_MAJOR=NN` | `docker/Dockerfile.dev` | The PostgreSQL major in its compose file and CI |
 | The first `FROM python:X.Y.Z…` line | `docker/Dockerfile.dev` | The Python minor in its production Dockerfile and CI |
-| `FROM ghcr.io/astral-sh/uv:X.Y.Z@…` | `docker/Dockerfile.dev` | The uv version it documents |
+| `FROM astral/uv:X.Y.Z@…` | `docker/Dockerfile.dev` | The uv version it documents |
 | One `alias name=` per line | `scripts/shell_setup.sh` | The aliases it uses: `pm` `pmr` `pms` `pmm` `pmmk` `pmcs` `pmt` `pmsu` |
 
 ### Using it from docker compose
@@ -279,8 +279,7 @@ django-devcontainer/
 │   │   ├── lint.yml                 # hadolint · ShellCheck · actionlint · zizmor · format · README sync · cspell · markdownlint
 │   │   ├── dockerhub-description.yml# README.md → Docker Hub
 │   │   ├── labels.yml               # labels.yml → GitHub labels
-│   │   ├── pr-labels.yml            # Labels a PR from its Conventional Commit title
-│   │   └── uv-cooldown.yml          # 7-day cooldown check for the uv image (Dependabot cannot date ghcr.io)
+│   │   └── pr-labels.yml            # Labels a PR from its Conventional Commit title
 │   ├── rulesets/                    # Rulesets as importable JSON (protect-main, protect-develop, protect-tags)
 │   ├── scripts/                     # Helper scripts and their tests: tag reservation, release notes,
 │   │                                #   weekly rebuild check, drift check, README sync, Docker Hub page (see CONTRIBUTING)
