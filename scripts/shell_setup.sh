@@ -21,10 +21,12 @@ set -euo pipefail
 # in the repository, so a new binary reaches the image only through a reviewed
 # change. The checksums are NOT fetched from the release: a file published next
 # to a tampered tarball would vouch for it. No remote install script is run.
-# To bump: take a release at least 7 days old, download both tarballs, compute
-# their SHA-256 yourself and compare with the digests GitHub shows for the
-# release assets; then change the version and both checksums in one PR. The
-# weekly drift issue (.github/scripts/check_drift.py) says when one is due.
+# Bumps are prepared by the weekly Upkeep run (.github/scripts/upkeep.py): it
+# takes a release at least 7 days old, downloads both tarballs, computes their
+# SHA-256 and requires them to equal the digests GitHub reports for the release
+# assets, then changes the version, both checksums and the README on a branch.
+# The edit keeps this format: one starship_version line, and each
+# starship_target line followed by its starship_sha line.
 starship_version="1.27.0"
 case "$(dpkg --print-architecture)" in
   amd64)
