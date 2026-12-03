@@ -65,7 +65,7 @@ image carries the **environment** and nothing a project pins for itself.
 | **Packages** | uv + uvx | Pinned version, copied from the official uv image. uv is the installer; there is no `pip` |
 | **Git hooks** | pre-commit | The template's post-create step runs `pre-commit install`; hooks pin their own tool versions |
 | **Worker reload** | watchfiles | The template's celery service restarts the worker with it on code changes |
-| **Database** | PostgreSQL **19** client (`psql`, `pg_dump`, `pg_isready`) + libpq headers | From the official PGDG repo — matches the template's Postgres 19. The headers build `psycopg[c]` |
+| **Database** | PostgreSQL **19** client (`psql`, `pg_dump`, `pg_isready`) + libpq headers | From the official PGDG repo — never older than the template's Postgres server (`pg_dump` refuses a newer one). The headers build `psycopg[c]` |
 | **Cache / queue** | redis-cli | Inspect the cache or the Celery broker |
 | **i18n** | GNU gettext | Django's `makemessages` and `compilemessages` |
 | **Build** | build-essential | For the rare package without a prebuilt wheel |
@@ -159,8 +159,8 @@ images.
 
 `X.Y.Z` is the Python release inside the image and `R` is the image revision:
 
-- **Python changes** (e.g. 3.15.2 → 3.15.3, or 3.15 → 3.16): a new image
-  `python-3.15.3.1` is built, and `python-3.15` (or `python-3.16`) points to it.
+- **Python changes** (a new patch, or a new minor): the first image of that
+  Python is revision 1 (`python-X.Y.Z.1`), and its `python-X.Y` points to it.
 - **Anything else changes** (a tool, a system package, Debian, Starship, the
   weekly rebuild): the same Python gets the next revision (`python-3.15.2.2`).
   `latest` and `python-3.15` are replaced by it, and the older revision stays
@@ -233,7 +233,8 @@ Merge to main ────▶ Test (again) ─▶ Reserve tag ─▶ Publish ─
 Weekly (Mon 04:23) ▶ Rebuild needed? ─(apt has upgrades)─▶ Test ─▶ Reserve tag
                      ─▶ Publish ─▶ Scan      (nothing changed: all skipped)
                    ▶ Trivy scan of the published latest (an issue opens on failure)
-Weekly (Mon 05:47) ▶ Dependency drift: one issue for what Dependabot can't see
+Weekly (Mon 05:47) ▶ Upkeep: prepares a branch for each update Dependabot can't
+                     make, one issue with the links
 Manual dispatch ──▶ Test ─▶ Reserve tag ─▶ Publish ─▶ Scan
                             │              │          └─ Trivy → Security tab
                             │              └─ docker/github-builder: native
@@ -257,9 +258,10 @@ Manual dispatch ──▶ Test ─▶ Reserve tag ─▶ Publish ─▶ Scan
   `main` is a release.
 - **Pinned supply chain:** every action, the base/uv images, Starship (with its
   checksums) and the Dockerfile frontend are pinned by commit SHA, digest, or
-  exact version; Dependabot checks actions, the Python and uv images, and the
-  global CLI pins weekly, after a 7-day cooldown, and a weekly issue reports the
-  other pins that fall behind.
+  exact version; Dependabot checks actions, the Python and uv images, the
+  global CLI pins and the linters weekly, after a 7-day cooldown, and a weekly
+  run prepares every other update (Starship, the Dockerfile frontend, a new
+  Python, PostgreSQL or Debian release) on its own branch.
 
 Details: [`.github/CONTRIBUTING.md`](https://github.com/alihaidar0/django-devcontainer/blob/main/.github/CONTRIBUTING.md).
 
@@ -273,7 +275,7 @@ django-devcontainer/
 │   ├── ISSUE_TEMPLATE/              # Bug + feature forms (blank issues disabled)
 │   ├── workflows/
 │   │   ├── docker.yml               # Rebuild check → test → reserve tag → publish → scan → release
-│   │   ├── dependency-drift.yml     # Weekly issue: PostgreSQL, Debian, Python minor, actionlint, zizmor, Starship
+│   │   ├── upkeep.yml               # Weekly: branches for the updates Dependabot can't make + one issue
 │   │   ├── release.yml              # Reusable: GitHub Release named after the image tag
 │   │   ├── branch-policy.yml        # PR source: only develop may open PRs into main
 │   │   ├── lint.yml                 # hadolint · ShellCheck · actionlint · zizmor · format · README sync · cspell · markdownlint
@@ -282,11 +284,12 @@ django-devcontainer/
 │   │   └── pr-labels.yml            # Labels a PR from its Conventional Commit title
 │   ├── rulesets/                    # Rulesets as importable JSON (protect-main, protect-develop, protect-tags)
 │   ├── scripts/                     # Helper scripts and their tests: tag reservation, release notes,
-│   │                                #   weekly rebuild check, drift check, README sync, Docker Hub page (see CONTRIBUTING)
+│   │                                #   weekly rebuild check, upkeep, README sync, Docker Hub page (see CONTRIBUTING)
 │   ├── actionlint.yaml              # actionlint config
+│   ├── requirements-lint.txt        # actionlint + zizmor pins for Lint (Dependabot pip)
 │   ├── CODEOWNERS · CONTRIBUTING.md · SECURITY.md · pull_request_template.md
 │   ├── CODE_OF_CONDUCT.md           # Contributor Covenant 2.1
-│   ├── dependabot.yml               # Weekly: Actions, Docker (python, uv), CLI pins
+│   ├── dependabot.yml               # Weekly: Actions, Docker (python, uv), CLI pins, linters
 │   ├── labels.yml                   # Labels as code
 │   ├── trivy-ignore.rego            # Trivy: packages that can't affect a container (kernel headers)
 │   └── vex.openvex.json             # Trivy: findings that don't apply (one version each)
@@ -325,21 +328,38 @@ Commit title). When `develop` is ready, open a PR `develop` → `main` and merge
 image publishes automatically.
 
 **Updates arrive as Dependabot PRs into `develop`** (every Monday, after a 7-day
-cooldown): GitHub Actions, the Python and uv images, and the pinned CLI tools —
-every version, majors included. Review them in one monthly pass, let CI go
+cooldown): GitHub Actions, the Python and uv images, the pinned CLI tools and the
+linters — every version, majors included. Review them in one monthly pass, let CI go
 green, merge — they reach `main` with the next `develop` → `main` release. A
 release with a new Python builds a new image; with only tool or system updates it
 replaces `latest` and `python-X.Y` with the next revision.
 
+**Everything Dependabot cannot update is prepared for you.** Every Monday the
+**Upkeep** workflow makes each of these updates on its own `deps/…` branch (one
+signed commit, made by the same edits a person would make) and keeps one issue
+with a link per branch: open the pull request from the link, let CI go green,
+merge it with the Dependabot PRs.
+
+| Update | When it is prepared |
+| --- | --- |
+| Starship | A release at least 7 days old; both checksums are computed from the downloaded archives and must equal GitHub's asset digests |
+| Dockerfile syntax frontend | A `docker/dockerfile` release at least 7 days old, with its registry digest |
+| Python minor | Django lists a newer Python and the official image exists for it |
+| PostgreSQL client major | A new PostgreSQL major is released and PGDG ships its client for amd64 and arm64 |
+| Debian release | A new Debian stable is released and both the python image and PGDG support it |
+
+The same issue reports what a workflow cannot change itself: a newer GitHub
+runner image, a linter workaround that can go, and a repository description that
+no longer matches [`docs/github-setup.md`](https://github.com/alihaidar0/django-devcontainer/blob/main/docs/github-setup.md).
+
 **Python follows Django.** The image stays on the newest Python minor that
-Django officially supports (3.12–3.15 today), so Dependabot proposes Python
-**patch** updates only: 3.15.2 → 3.15.3 arrives as its own PR and publishes
-`python-3.15.3.1`. A new minor (3.16, …) is never proposed while Django does not
-list it. A weekly check reads the Python versions Django declares on PyPI and
-opens an issue when Django adds one; then you move the `FROM python:` line,
-`tests/smoke.sh` and this README together, and the image publishes
-`python-3.16.0.1`. Projects on `python-3.15` keep getting 3.15 images until they
-change their tag.
+Django [officially supports](https://docs.djangoproject.com/en/stable/faq/install/),
+so Dependabot proposes Python **patch** updates only: each arrives as its own PR
+and publishes the next `python-X.Y.Z.1`. A new minor is never proposed while
+Django does not list it; once Django does, Upkeep prepares the move (the
+`FROM python:` line, `tests/smoke.sh` and this README), and its merge publishes
+the first image of the new line. Projects on a `python-X.Y` tag keep getting that
+line until they change their tag.
 
 **A system package:** add it to the single `apt-get install` list in
 `Dockerfile.dev`, grouped under a comment explaining why, and name it in the
@@ -351,9 +371,8 @@ newest at build time.
 read the PR's release notes before merging a minor version.
 
 **Starship:** pinned to 1.27.0, with the SHA-256 of each architecture's archive
-kept in `scripts/shell_setup.sh` (not the one published with the release). The
-weekly drift issue reports a release that is at least 7 days old; bump the
-version and both checksums in one PR.
+kept in `scripts/shell_setup.sh` (not the one published with the release). Upkeep
+prepares each new release as above.
 
 **A global Python CLI:** add `name==version` to `docker/requirements-tools.txt`
 and a matching `uv tool install -c "$c" <name>` line in `Dockerfile.dev`. Only

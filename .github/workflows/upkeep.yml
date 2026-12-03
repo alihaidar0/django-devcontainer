@@ -1,0 +1,138 @@
+# ============================================================
+#  .github/workflows/upkeep.yml
+#
+#  Weekly upkeep of everything Dependabot cannot update, so no pin is ever
+#  bumped by hand (.github/scripts/upkeep.py; its docstring has the details).
+#
+#    Prepared on a branch, one GitHub-signed commit each (deps/<name>-<version>):
+#      Starship          release ≥ 7 days old; both SHA-256 computed from the
+#                        downloaded archives and equal to GitHub's asset digests
+#      Dockerfile syntax docker/dockerfile release ≥ 7 days old + registry digest
+#      Python minor      the newest minor Django lists, once the image exists
+#      PostgreSQL major  once PGDG ships the client for amd64 and arm64
+#      Debian release    once the python image and PGDG support it
+#    Reported only (a workflow token cannot change them):
+#      the runner image behind ubuntu-latest, the actionlint runner-label
+#      workaround, and the repository description vs docs/github-setup.md
+#
+#  No pull request is opened: one opened with the workflow's token would never
+#  start Lint or Image tests (and "Allow GitHub Actions to create and approve
+#  pull requests" stays off). The tracking issue (label `dependencies`, assigned
+#  to the repository owner) links each branch's "open a pull request" page; the
+#  commit message becomes the title. It is updated every week and closed once
+#  nothing needs a pull request or an action. A branch is recreated from the
+#  current develop each week until its pull request is opened; a superseded one
+#  without a pull request is deleted. Only branches made by github-actions[bot]
+#  are ever deleted or recreated, and develop/main stay protected by their rulesets.
+#
+#  Scheduled workflows run from the default branch (develop), which the branches
+#  start from and their pull requests target. A dispatch from another branch
+#  reports only. Needs no secrets. Not a required check: it depends on other
+#  services' state.
+# ============================================================
+
+name: Upkeep
+
+on:
+  schedule:
+    # Off the top of the hour, when GitHub delays or drops scheduled runs.
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upkeep
+  cancel-in-progress: false
+
+jobs:
+  updates:
+    name: Prepare the updates Dependabot cannot make
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # create deps/* branches and their commits (develop and main stay protected)
+    outputs:
+      attention: ${{ steps.upkeep.outputs.attention }}
+      errors: ${{ steps.upkeep.outputs.errors }}
+      report: ${{ steps.upkeep.outputs.report }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # actionlint answers the runner-label probe, at the version Lint runs.
+      - name: Install the linters
+        env:
+          VENV: ${{ runner.temp }}/lint-tools
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --disable-pip-version-check --no-cache-dir --quiet \
+            -r .github/requirements-lint.txt
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+
+      - name: Check upstream and prepare the branches
+        id: upkeep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REPORT: ${{ runner.temp }}/upkeep-report.md
+        run: |
+          if [ "$REF" = "refs/heads/develop" ]; then
+            python3 .github/scripts/upkeep.py "$REPORT" --prepare
+          else
+            python3 .github/scripts/upkeep.py "$REPORT"
+          fi
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          # The report (a few KB) goes to the issue job as an output.
+          { echo "report<<UPKEEP_REPORT_EOF"; cat "$REPORT"; echo "UPKEEP_REPORT_EOF"; } >> "$GITHUB_OUTPUT"
+
+  issue:
+    name: Update the tracking issue
+    needs: updates
+    # The issue tracks develop, the branch the prepared updates start from.
+    if: ${{ github.ref == 'refs/heads/develop' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write   # open, update or close the tracking issue
+    steps:
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ATTENTION: ${{ needs.updates.outputs.attention }}
+          REPORT_TEXT: ${{ needs.updates.outputs.report }}
+          REPORT: ${{ runner.temp }}/upkeep-report.md
+          TITLE: "Upkeep: updates ready or action needed"
+        run: |
+          printf '%s\n' "$REPORT_TEXT" > "$REPORT"
+          number="$(gh issue list --state open --label dependencies --limit 100 \
+            --json number,title --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"
+
+          if [ "$ATTENTION" = "true" ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$REPORT"
+              echo "Updated issue #$number" >> "$GITHUB_STEP_SUMMARY"
+            else
+              gh issue create --title "$TITLE" --label dependencies --assignee "$OWNER" --body-file "$REPORT"
+              echo "Opened the tracking issue" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Everything is current again: nothing waits for a pull request or an action."
+            echo "Closed issue #$number" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Everything is current: no issue needed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The report (and the issue) carry the details; the red run is the signal.
+      - name: Fail when a branch could not be prepared
+        if: ${{ needs.updates.outputs.errors == 'true' }}
+        run: |
+          echo "::error::An update could not be prepared or its files could not be edited; see the report in the issue."
+          exit 1
