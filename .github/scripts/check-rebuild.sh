@@ -10,8 +10,8 @@
 #      picks up a fix.
 #  Everything else is pinned (base image, uv, tool versions, Starship, the
 #  Dockerfile frontend) and arrives as a Dependabot pull request or as a pull
-#  request the weekly drift issue asks for, which reaches main through develop
-#  and publishes normally.
+#  request opened from a branch the weekly Upkeep run prepared, which reaches
+#  main through develop and publishes normally.
 #
 #  A missing :latest (a fresh Docker Hub repository) always needs a build.
 #

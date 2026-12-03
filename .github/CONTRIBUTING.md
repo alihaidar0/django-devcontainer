@@ -289,12 +289,14 @@ Runs on every PR into `main` and fails unless the head is this repository's
 ### [`workflows/lint.yml`](workflows/lint.yml) — required check `Lint` (develop pushes + PRs into develop)
 
 hadolint ([`.hadolint.yaml`](../.hadolint.yaml)) · ShellCheck (`scripts/`,
-`tests/`, `.github/scripts/`) · actionlint ([`actionlint.yaml`](actionlint.yaml);
-its version is pinned in `lint.yml`, so a new release can't fail Lint unannounced) ·
-zizmor (security audit of the workflows: template injection, over-broad
-permissions, unpinned actions; `--offline --min-severity medium`, pinned in
-`lint.yml` like actionlint; run it locally with `uvx zizmor --offline .github/workflows`) ·
-format (LF line endings, no trailing whitespace, final newline — a CRLF
+`tests/`, `.github/scripts/`) · the script tests, including
+[`scripts/test-upkeep.py`](scripts/test-upkeep.py), which applies every update the
+weekly Upkeep run can prepare to a copy of the repository and runs the README sync
+on it · actionlint ([`actionlint.yaml`](actionlint.yaml)) · zizmor (security audit
+of the workflows: template injection, over-broad permissions, unpinned actions;
+`--offline --min-severity medium`) — both pinned in
+[`requirements-lint.txt`](requirements-lint.txt), where Dependabot bumps them, so a
+new release reaches Lint only through a PR · format (LF line endings, no trailing whitespace, final newline — a CRLF
 `shell_setup.sh` breaks the image) · README sync · cspell
 ([`cspell.json`](../cspell.json)) over every tracked file, dotfiles included ·
 markdownlint ([`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc)) over every
@@ -330,7 +332,7 @@ The VS Code *Code Spell Checker* extension (recommended in
 | [`dockerhub-description.yml`](workflows/dockerhub-description.yml) | Syncs the Docker Hub page (the user-facing part of `README.md`, built by `scripts/dockerhub-readme.sh`) + repo description to Docker Hub on merge to `main` (no PR trigger — unmerged docs never publish) |
 | [`labels.yml`](workflows/labels.yml) | Syncs [`labels.yml`](labels.yml) when it changes on `develop`; PRs get a dry run; labels not in the file are kept |
 | [`pr-labels.yml`](workflows/pr-labels.yml) | Adds labels to a PR from its Conventional Commit title (`feat` → `enhancement`, `fix` → `bug`, `docs` → `documentation`, `ci` → `ci`, other types → `chore`, scope `deps` / `docker`, `!` → `breaking change`, `develop` → `main` → `release`). It only adds, never removes, and skips Dependabot (which labels itself) |
-| [`dependency-drift.yml`](workflows/dependency-drift.yml) | Mondays 05:47 UTC: one issue for the PostgreSQL major, the Debian release, the Python minor, the actionlint and zizmor versions in `lint.yml`, the Starship version in `shell_setup.sh` and the Dockerfile syntax frontend that are behind upstream (Python is compared with what **Django supports**, not with the newest Python; Starship with the newest release that is 7 days old); closes itself when current |
+| [`upkeep.yml`](workflows/upkeep.yml) | Mondays 05:47 UTC: prepares each update Dependabot cannot make on its own `deps/…` branch and keeps one issue with the links (§4); closes the issue when nothing waits |
 
 Required secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, a Docker Hub personal
 access token. `docker.yml` publishes the image with it and `dockerhub-description.yml`
@@ -343,11 +345,14 @@ updates the Docker Hub page with it. `GITHUB_TOKEN` is automatic.
   `git ls-remote https://github.com/<owner>/<repo>.git refs/tags/<tag>`.
 - Explicit runner images (`ubuntu-26.04`, `ubuntu-26.04-arm`), never
   `ubuntu-latest`, so the OS changes only in a reviewed PR. Dependabot does not
-  bump runner labels; moving to the next LTS is a manual PR.
+  bump runner labels and a workflow token may not edit workflow files, so the
+  Upkeep issue reports when GitHub moves `ubuntu-latest` to a newer image; the
+  move is then a topic-branch PR.
 - Top-level `permissions: contents: read`; jobs widen only what they need
   (`id-token: write` for signing, `security-events: write` for SARIF,
   `contents: write` only in `Reserve image tag` and the release job, to create the
-  git tag and the release).
+  git tag and the release, and in Upkeep's `updates` job, to create `deps/…`
+  branches; `issues: write` only where an issue is kept).
 - `persist-credentials: false` on every checkout; `timeout-minutes` on every job.
 - Event values reach `run:` scripts only through `env:`, never as inline
   `${{ }}`, so a crafted branch name can't inject shell.
@@ -363,19 +368,19 @@ Weekly (Monday 09:00 UTC), PRs against **`develop`**, **7-day cooldown**:
 | `github-actions` | `.github/workflows/*` | SHA pins + version comments, incl. the reusable builder; one grouped PR |
 | `docker` | `docker/Dockerfile.dev` | `FROM` lines — the `python` base image and the `uv` image (tag + digest) |
 | `pip` | `docker/requirements-tools.txt` | The two pinned global CLIs: pre-commit, watchfiles |
+| `pip` | `.github/requirements-lint.txt` | The linters Lint installs: actionlint (`actionlint-py`), zizmor; one grouped `ci(deps)` PR |
 
 - `FROM` lines are **literal** (no `ARG` substitution) because Dependabot
   cannot resolve build args in `FROM` — an `ARG`-based base image is never
   updated.
 - **Python follows Django.** The base image stays on the newest Python minor
-  that Django officially supports (3.12–3.15 today, per the
-  [Django FAQ](https://docs.djangoproject.com/en/stable/faq/install/)).
+  that Django officially supports (per the
+  [Django FAQ](https://docs.djangoproject.com/en/stable/faq/install/) and the
+  classifiers Django publishes on PyPI).
   Dependabot's `ignore` rule for `python` skips every minor and major bump, so
   only patch updates arrive, each as its own PR (excluded from the Docker group).
-  When Django adds a newer Python, `dependency-drift.yml` opens the issue; the move
-  is then manual: the `FROM python:` line (tag and digest), the pinned minor in
-  `tests/smoke.sh` and the README together, and remove nothing from the ignore rule
-  (minor moves are always manual).
+  When Django adds a newer Python, Upkeep prepares the move (below); keep the
+  ignore rule as it is.
 - Other Docker and all tool minor + patch updates are grouped per ecosystem;
   majors arrive alone.
 - **Security updates:** the *Dependabot security updates* setting is on —
@@ -394,27 +399,46 @@ Weekly (Monday 09:00 UTC), PRs against **`develop`**, **7-day cooldown**:
 - Only the Debian/apt packages (gh, PostgreSQL client, …) are outside Dependabot
   with no pin to bump — no ecosystem exists for them. The weekly rebuild check
   keeps them current: it rebuilds when apt has upgrades.
-- The versions Dependabot cannot read at all — the PostgreSQL major
-  (`PG_MAJOR`), the Debian release in the python image tag, the Python
-  minor, the actionlint and zizmor versions pinned in `lint.yml`, the Starship
-  version pinned in `scripts/shell_setup.sh` and the Dockerfile syntax frontend
-  pinned on line 1 of `docker/Dockerfile.dev` — are compared with
-  the newest stable releases every Monday by
-  [`workflows/dependency-drift.yml`](workflows/dependency-drift.yml), which keeps
-  one issue (label `dependencies`) up to date and closes it when nothing is
-  behind. Starship is compared with the newest release that is at least 7 days
-  old, the cooldown Dependabot applies to everything else.
-- **Updating Starship** (when the drift issue asks): in `scripts/shell_setup.sh`
-  change `starship_version` and both SHA-256 values in one PR, and change the
-  version in the README line `**Starship:** pinned to X.Y.Z` (`Lint` checks it).
-  Download the two musl tarballs (`x86_64` and `aarch64`) of that release,
-  compute their SHA-256 yourself (`sha256sum`) and compare with the digests
-  GitHub shows for the release assets. Do not copy the `.sha256` files published
-  with the release: they would vouch for a tampered tarball.
-- **Updating the Dockerfile syntax frontend** (line 1 of `docker/Dockerfile.dev`,
-  `# syntax=docker/dockerfile:X.Y.Z@sha256:…`; Dependabot does not read it): take
-  the new version and its digest from
-  `docker buildx imagetools inspect docker/dockerfile:X.Y.Z --format '{{.Manifest.Digest}}'`.
+
+### Everything else — [`workflows/upkeep.yml`](workflows/upkeep.yml)
+
+What Dependabot cannot read is updated by the **Upkeep** workflow, every Monday
+at 05:47 UTC on `develop` ([`scripts/upkeep.py`](scripts/upkeep.py)). For each
+update that is due it makes the same edits a person would, commits them through
+the GitHub API (GitHub signs the commit; the runner holds no git credentials) on
+a branch `deps/<name>-<version>`, and keeps **one issue** (label `dependencies`,
+assigned to the owner) with a link per branch:
+
+| Update | Branch | Prepared when | Files |
+| --- | --- | --- | --- |
+| Starship | `deps/starship-X.Y.Z` | A release is at least 7 days old. Both SHA-256 values are computed from the downloaded musl archives (`x86_64`, `aarch64`) and must equal the digests GitHub reports for the release assets; the `.sha256` files published with the release are never used | `scripts/shell_setup.sh`, README |
+| Dockerfile syntax frontend | `deps/dockerfile-syntax-X.Y.Z` | A `dockerfile/X.Y.Z` release of BuildKit is at least 7 days old; the digest is the registry's | line 1 of `docker/Dockerfile.dev` |
+| Python minor | `deps/python-X.Y` | Django lists a newer Python on PyPI and `python:X.Y.Z-slim-<debian>` exists | `FROM python:`, `tests/smoke.sh`, README, the documented repository description |
+| PostgreSQL major | `deps/postgresql-N` | PostgreSQL N is released and PGDG ships `postgresql-client-N` for the Debian in use on amd64 and arm64 | `ARG PG_MAJOR`, `tests/smoke.sh`, README, the documented repository description |
+| Debian release | `deps/debian-<codename>` | A new Debian stable is released and both the python image and the PGDG repository exist for it | `FROM python:`, README |
+
+- **Your part:** open the pull request from the issue's link (its title is the
+  commit message, a Conventional Commit), let `Lint` and `Image tests` run, and
+  merge it with the monthly Dependabot pass. A pull request opened with the
+  workflow's token would never start those checks, which is why the run stops
+  at the branch (and *Allow GitHub Actions to create and approve pull requests*
+  stays off).
+- **Branch lifecycle:** until its pull request is opened, a branch is recreated
+  from the current `develop` every week, so it never needs *Update branch*; a
+  branch superseded by a newer version is deleted if it has no pull request. Only
+  branches whose head commit was made by `github-actions[bot]` are ever deleted or
+  recreated.
+- **Reported only**, because a workflow token cannot change them: a newer image
+  behind `ubuntu-latest` (workflow files), the runner labels in `actionlint.yaml`
+  once the pinned actionlint knows them, and a repository description (About)
+  that differs from the one documented in `docs/github-setup.md` (after a Python
+  or PostgreSQL move, set it as documented).
+- **Safety net:** [`scripts/test-upkeep.py`](scripts/test-upkeep.py), run by
+  `Lint`, applies every update above with made-up versions to a copy of the
+  repository and runs the README sync on it. A change to the README, the
+  Dockerfile, `shell_setup.sh` or `smoke.sh` that would break an automated
+  update therefore fails in its own PR. A run that cannot prepare a branch fails
+  and says why in the issue.
 
 ---
 
@@ -432,9 +456,8 @@ bash .github/scripts/check-readme-sync.sh
 bash .github/scripts/test-reserve-tag.sh
 bash .github/scripts/test-check-rebuild.sh
 bash .github/scripts/test-release-notes.sh
-python3 -m py_compile .github/scripts/check_drift.py
-docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest
-docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim sh -c "pip install -q zizmor==1.33.1 && zizmor --offline --min-severity medium .github/workflows"
+python3 .github/scripts/test-upkeep.py
+docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim sh -c "pip install -q -r .github/requirements-lint.txt && actionlint && zizmor --offline --min-severity medium .github/workflows"
 docker run --rm -v "$PWD:/repo" -w /repo node:24-slim npx -y cspell@10 lint --no-progress --dot "**"
 docker run --rm -v "$PWD:/workdir" davidanson/markdownlint-cli2 "**/*.md"
 ```
@@ -453,6 +476,7 @@ Node is repository tooling only and never enters the image.
 | `SECURITY.md` | Private vulnerability reporting policy |
 | `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1 — how to behave and where to report conduct issues |
 | `actionlint.yaml` | actionlint config (Ubuntu 26.04 runner labels) |
+| `requirements-lint.txt` | actionlint and zizmor versions for `Lint` (and Upkeep's runner-label probe); bumped by Dependabot |
 | `dependabot.yml` | Dependency update automation |
 | `labels.yml` | Repository labels as code |
 | `pull_request_template.md` | PR checklist |
@@ -465,13 +489,14 @@ Node is repository tooling only and never enters the image.
 | `scripts/test-release-notes.sh` | Tests the title handling of `release-notes.sh` (section mapping, scopes, breaking changes, titles read from merge commits), run by `Lint` |
 | `scripts/check-rebuild.sh` | Weekly: does the published `latest` have apt upgrades? |
 | `scripts/test-check-rebuild.sh` | Tests `check-rebuild.sh` with stubbed `docker` and `curl`, run by `Lint` |
-| `scripts/check_drift.py` | Compares `PG_MAJOR`, the Debian release, the Python minor (vs Django's supported Pythons on PyPI), the actionlint, zizmor and Starship pins and the Dockerfile syntax frontend with upstream |
+| `scripts/upkeep.py` | Weekly: prepares the updates Dependabot cannot make on `deps/…` branches and writes the Upkeep report (§4) |
+| `scripts/test-upkeep.py` | Applies every Upkeep edit to a copy of the repository and runs the README sync on it, run by `Lint` |
 | `scripts/release-notes.sh` | Release notes: commits since the previous release, grouped by type |
 | `vex.openvex.json` | OpenVEX statements read by the Trivy scan (§3) |
 | `trivy-ignore.rego` | Trivy ignore policy: packages that cannot affect a container (§3) |
 | `workflows/docker.yml` | Test, reserve the image tag, publish, scan, and release |
 | `workflows/release.yml` | Reusable: GitHub Release named after the image tag (called by `docker.yml`) |
-| `workflows/dependency-drift.yml` | Weekly drift issue for what Dependabot cannot see |
+| `workflows/upkeep.yml` | Weekly: branches for the updates Dependabot cannot make, one issue with the links |
 | `../docs/github-setup.md` | Setup and recovery guide: GitHub settings, Docker Hub, rulesets, secrets |
 | `../docs/design-decisions.md` | Why the repository works the way it does: each decision, its reason, the alternative and where it lives |
 | `../repomix.config.json` | Config of a tool that packs the repository into one file for sharing; its output file is git-ignored |

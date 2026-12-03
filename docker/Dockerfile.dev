@@ -15,11 +15,11 @@
 # ============================================================
 
 # ── Pinned inputs (literal FROM lines so Dependabot can bump them) ──
-# Python stays on the newest minor that Django officially supports (3.12–3.15
-# today; https://docs.djangoproject.com/en/stable/faq/install/). Dependabot only
-# proposes Python patch bumps (see its ignore rule); the move to a new minor is
-# deliberate: update this line, tests/smoke.sh and the README together once the
-# weekly drift issue reports that Django supports it.
+# Python stays on the newest minor that Django officially supports
+# (https://docs.djangoproject.com/en/stable/faq/install/). Dependabot only
+# proposes Python patch bumps (see its ignore rule); once Django lists a newer
+# minor, the weekly Upkeep run prepares the move (this line, tests/smoke.sh and
+# the README) on a branch, and so it does for a new Debian release.
 # Both images come from Docker Hub: Dependabot applies its 7-day cooldown only
 # where the registry reports a publication date. uv is Astral's image, astral/uv.
 FROM astral/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv

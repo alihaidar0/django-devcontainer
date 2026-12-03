@@ -1,0 +1,17 @@
+# ============================================================
+#  Linters run by the Lint workflow — pinned versions.
+#
+#  Not image content and not project dependencies: Lint installs
+#  these into a throwaway virtual environment on the runner, and the
+#  weekly Upkeep run uses actionlint for one probe. Keeping the pins
+#  here (and not in the workflow file) lets Dependabot's pip ecosystem
+#  bump them weekly, with the same 7-day cooldown as everything else;
+#  a new release reaches Lint only through a reviewed pull request.
+# ============================================================
+
+# GitHub Actions workflow checker (the PyPI wrapper ships the official
+# actionlint binary; its first three numbers are the actionlint release)
+actionlint-py==1.7.12.25
+
+# GitHub Actions security audit (run offline, see lint.yml)
+zizmor==1.33.1

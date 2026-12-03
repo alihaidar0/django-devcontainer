@@ -9,12 +9,15 @@
 #   pip             docker/requirements-tools.txt — the global CLIs baked into the
 #                   image (pre-commit, watchfiles); project tooling such as ruff or
 #                   mypy is pinned by each project, not here
+#   pip             .github/requirements-lint.txt — actionlint and zizmor, the
+#                   linters the Lint workflow installs (not part of the image)
 #
 # Outside Dependabot (no ecosystem exists): Debian/apt packages (gh, PostgreSQL
 # client, …), which the weekly scheduled rebuild in workflows/docker.yml picks up;
-# and the pins in scripts/shell_setup.sh (Starship), workflows/lint.yml (actionlint,
-# zizmor) and line 1 of docker/Dockerfile.dev (the syntax frontend), which the
-# weekly drift issue (workflows/dependency-drift.yml) reports when they are behind.
+# and Starship (scripts/shell_setup.sh), line 1 of docker/Dockerfile.dev (the
+# syntax frontend), a new Python minor, PostgreSQL major or Debian release, which
+# the weekly Upkeep run (workflows/upkeep.yml) prepares on deps/* branches and
+# links from one issue, with the same 7-day cooldown where a release date exists.
 #
 # Branch model: every PR targets `develop` (target-branch below); releases
 # reach `main` through the develop → main PR. `develop` is also the repository's
@@ -82,11 +85,10 @@ updates:
       - "dependencies"
       - "docker"
     # Python follows Django, not the other way round: only the Python versions
-    # Django officially supports are proposed. Django supports 3.12–3.15, so patch
-    # bumps within the pinned minor are welcome and every new minor (3.16, …) is
-    # ignored. The weekly drift issue (workflows/dependency-drift.yml) says when
-    # Django adds support for a newer Python; then move the FROM line,
-    # tests/smoke.sh and the README together, by hand.
+    # Django officially supports are proposed. Patch bumps within the pinned
+    # minor are welcome and every new minor is ignored here: once Django lists
+    # it, the weekly Upkeep run (workflows/upkeep.yml) prepares the move of the
+    # FROM line, tests/smoke.sh and the README on a branch.
     ignore:
       - dependency-name: "python"
         update-types:
@@ -135,4 +137,33 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    open-pull-requests-limit: 10
+
+  # ── Linters run by the Lint workflow ─────────────────────────────────
+  # actionlint (the actionlint-py wrapper) and zizmor. A new release can add
+  # checks that fail on unchanged workflows, so it arrives as a PR where Lint
+  # runs it first. Not part of the image, hence its own ci(deps) prefix.
+  - package-ecosystem: "pip"
+    directory: "/.github"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    cooldown:
+      default-days: 7
+    target-branch: "develop"
+    rebase-strategy: "auto"
+    assignees:
+      - "alihaidar0"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "ci"
+    groups:
+      linters-all:
+        patterns:
+          - "*"
     open-pull-requests-limit: 10

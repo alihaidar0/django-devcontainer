@@ -151,7 +151,7 @@ The **About** box on the repository home page (gear icon) holds the description,
 
 The default branch is `develop`, the integration branch. New pull requests, Dependabot *security* updates and the **Run workflow** dropdown therefore start from `develop`, which is where all changes belong. Four consequences are handled in the repository:
 
-- **Scheduled workflows run from the default branch**, so the weekly rebuild check and **Dependency drift** run from `develop`. `develop` never publishes, so when the weekly check finds something it dispatches **Docker** on `main` itself.
+- **Scheduled workflows run from the default branch**, so the weekly rebuild check and **Upkeep** run from `develop` (Upkeep's `deps/…` branches start from it). `develop` never publishes, so when the weekly check finds something it dispatches **Docker** on `main` itself.
 - **The repository page shows `develop`**, including documentation that is not released yet. The Docker Hub README is synced from `main` and always reflects what is published.
 - **Manual runs of Docker must pick `main`** in the **Branch** dropdown, because it defaults to `develop` and the publish jobs only run on `main`. A manual **Docker Hub description** run from any other branch is skipped on purpose.
 - **The release pull request needs its base set to `main`**, because a new pull request defaults to `develop`: use the compare link `https://github.com/alihaidar0/django-devcontainer/compare/main...develop`, or `gh pr create --base main --head develop`.
@@ -167,7 +167,7 @@ The default branch is `develop`, the integration branch. New pull requests, Depe
 | Actions permissions | **Allow `alihaidar0`, and select non-`alihaidar0`, actions and reusable workflows** |
 | Allow actions created by GitHub | On (covers `actions/*` and `github/codeql-action/*`) |
 | Allow Marketplace actions by verified creators | Off |
-| Allowed actions and reusable workflows (one per line) | `docker/*`, `aquasecurity/trivy-action@*`, `aquasecurity/setup-trivy@*`, `hadolint/hadolint-action@*`, `raven-actions/actionlint@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `crazy-max/ghaction-github-labeler@*`, `peter-evans/dockerhub-description@*`, `google-github-actions/auth@*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` |
+| Allowed actions and reusable workflows (one per line) | `docker/*`, `aquasecurity/trivy-action@*`, `aquasecurity/setup-trivy@*`, `hadolint/hadolint-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `crazy-max/ghaction-github-labeler@*`, `peter-evans/dockerhub-description@*`, `google-github-actions/auth@*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` |
 | Fork pull request workflows from outside collaborators | **Require approval for all outside collaborators** |
 | Send write tokens or secrets to fork pull request workflows | Off |
 | Workflow permissions | **Read repository contents and packages permissions** |
@@ -176,7 +176,7 @@ The default branch is `develop`, the integration branch. New pull requests, Depe
 
 `aquasecurity/setup-trivy` is needed because `trivy-action` calls it internally: GitHub checks every action that an allowed action uses, not only the ones the workflow names, and the first run fails with "The action aquasecurity/setup-trivy@… is not allowed" without it. The last four entries of the allowed list are not used by this repository: Docker's reusable builder mentions them for registry identities (cloud sign-in) that stay switched off here. GitHub's policy can reject a workflow over any action that a called workflow references, so they are allowed to avoid a start-up failure. `azure/login` and `chainguard-dev/setup-chainctl` arrived with builder v1.18.0: until they were allowed, every `Docker` run on the bump PR ended in `startup_failure` and the required `Image tests` check stayed at "Expected — waiting for status to be reported". If a run is refused with "action is not allowed", the message names the action: add it to the list, and pin it to a full commit SHA in the workflow.
 
-Every workflow also declares its own `permissions:` block (default `contents: read`); jobs that need more request it explicitly: the `Reserve image tag` job and the release job (`contents: write`, to create the git tag and the release), the `Start the rebuild on main` job (`actions: write`, to dispatch the build), the dependency-drift and labels jobs (`issues: write`), the scan job (`security-events: write`), and the publish job (`id-token: write` for keyless signing, no secret involved). A job can request more than the repository default; nothing else is granted.
+Every workflow also declares its own `permissions:` block (default `contents: read`); jobs that need more request it explicitly: the `Reserve image tag` job and the release job (`contents: write`, to create the git tag and the release), the `Start the rebuild on main` job (`actions: write`, to dispatch the build), Upkeep's `updates` job (`contents: write`, to create `deps/…` branches), Upkeep's issue job and the labels job (`issues: write`), the scan job (`security-events: write`), and the publish job (`id-token: write` for keyless signing, no secret involved). A job can request more than the repository default; nothing else is granted.
 
 **Optional hardening, after the first green publish:** tick **Require actions to be pinned to a full-length commit SHA**. Every action and the reusable builder in this repository are already pinned. If a later run fails because a third-party workflow refers to an unpinned action, untick it again.
 
@@ -188,7 +188,7 @@ Every workflow also declares its own `permissions:` block (default `contents: re
 | Caches (also under the repository's Actions tab) | Delete all caches for a cold start after a reset (`gh cache delete --all`) |
 | Variables (under Secrets and variables) | None |
 
-Workflows run on explicit runner images (`ubuntu-26.04`, and `ubuntu-26.04-arm` for arm64), never `ubuntu-latest`. Moving to a newer image is a deliberate edit of the `runs-on:` lines and `.github/actionlint.yaml`.
+Workflows run on explicit runner images (`ubuntu-26.04`, and `ubuntu-26.04-arm` for arm64), never `ubuntu-latest`. Moving to a newer image is a deliberate edit of the `runs-on:` lines and `.github/actionlint.yaml`; the **Upkeep** issue says when GitHub moves `ubuntu-latest` to a newer image.
 
 ## 5. Environments and secrets
 
@@ -417,7 +417,7 @@ Release: open a pull request `develop` → `main` and merge it with a merge comm
 **Monday routine** (all UTC, nothing to do unless something opens; GitHub can start a scheduled run late):
 
 - **04:23, Docker:** the weekly rebuild check. It builds only when apt has upgrades, and the job summary lists the reasons. A quiet week ends green with everything else skipped. In parallel, `Scan the published image` runs Trivy on `latest` (fixable CRITICAL findings, accepted findings excluded) and puts the result in its job summary. If the check, the build it starts or the scan fails, the issue *Unattended Docker run failed* opens.
-- **05:47, Dependency drift:** keeps one issue up to date for what Dependabot cannot see (the PostgreSQL major, the Debian release, the Python minor measured against what Django supports, the actionlint and zizmor versions in `lint.yml`, the Starship version in `shell_setup.sh` and the Dockerfile syntax frontend), and closes it when everything is current.
+- **05:47, Upkeep:** prepares each update Dependabot cannot make (Starship, the Dockerfile syntax frontend, a new Python minor, PostgreSQL major or Debian release) on its own `deps/…` branch and keeps one issue with the links, plus what a workflow cannot change itself (runner image, actionlint labels, the repository description). Open each pull request from its link; the issue closes once nothing waits. Needs no secret and no repository setting: its `contents: write` job only creates `deps/…` branches, which no ruleset covers.
 - **09:00, Dependabot:** pull requests into `develop` for the Actions, the python and uv images, and the tool pins.
 
 ## 12. Maintenance and recovery
@@ -442,7 +442,7 @@ The next publish moves them forward again, so fix the cause on `develop` and rel
 
 **A release job that says the release already exists.** A release is created once per tag and never replaced, so re-running the release job for a tag that already has one only prints that notice. It is harmless.
 
-**The schedule paused.** GitHub pauses scheduled workflows after 60 days without repository activity, and that stops both the weekly rebuild and the dependency-drift check. Re-enable them: Actions → **Docker** → **Enable workflow**, and the same for **Dependency drift**. Any push to the repository re-arms the clock.
+**The schedule paused.** GitHub pauses scheduled workflows after 60 days without repository activity, and that stops both the weekly rebuild and Upkeep. Re-enable them: Actions → **Docker** → **Enable workflow**, and the same for **Upkeep**. Any push to the repository re-arms the clock.
 
 **A weekly run that skips.** That is normal: the job summary of **Rebuild needed?** says nothing changed. To force a build, run **Docker** by hand on `main`.
 
@@ -470,7 +470,7 @@ Some things can only be confirmed by a real run. Go through them once, after the
    **Known open findings.** Four HIGH alerts on `usr/bin/gh` (Go standard library and `golang.org/x/net`: HTTP/2 SETTINGS frames, HTTP Range headers, crypto/tls ECH). They come from the Go version the GitHub CLI release was built with, and `gh` 2.102.0 is the newest release, so there is nothing to update yet. They close by themselves when a newer `gh` is built with a fixed Go: the weekly rebuild check notices the new apt package, rebuilds on `main`, and the next scan closes them. Do not add a VEX statement for them: they are real findings, only not fixable here.
 3. **Dependabot respects the Python rule.** After the first Monday, the Dependabot pull requests must contain no Python 3.16 (or newer minor) update, only patch updates. If a 3.16 pull request appears, the `ignore` rule in `.github/dependabot.yml` did not match: close it with the comment `@dependabot ignore this minor version` and tell whoever maintains the repository.
 4. **The weekly run behaves.** The Docker run of the first Monday (04:23 UTC, on `develop`) shows `Rebuild needed?` with a summary. If it found something, a `Start the rebuild on main` job appears and a new Docker run on `main` starts with the event `workflow_dispatch`.
-5. **The drift issue is quiet.** **Dependency drift** (05:47 UTC) should not open an issue while Python, PostgreSQL, Debian, actionlint, zizmor, Starship and the Dockerfile syntax frontend are current. A Starship release younger than 7 days is only noted. It reports Python 3.16 as informational only.
+5. **Upkeep is quiet.** Run **Upkeep** once by hand on `develop` (Actions → Upkeep → Run workflow). While Python, PostgreSQL, Debian, Starship and the Dockerfile syntax frontend are current, the run summary shows every row `current` and no issue opens; a release younger than 7 days is only noted, and a Python that Django does not list yet is informational. When something is due, a `deps/…` branch appears and the issue *Upkeep: updates ready or action needed* links its pull request page.
 6. **The first release reads well.** The release `python-X.Y.Z.1` lists the pull request titles since the previous release, grouped by type, without the `develop` → `main` merge itself.
 7. **Pinning is enforced.** Settings → Actions → General → **Require actions to be pinned to a full-length commit SHA** (section 4) is ticked. If a later run fails because a called workflow uses an unpinned action, the message names it: untick the box until that workflow is updated.
 8. **Sibling repository and notes.** `django-template` documents the tags `latest`, `python-3.15` and `python-X.Y.Z.R`, adds `flower` to its dependency list for its Flower command, and states the Django 6.x minimum (it uses Django 6's CSP middleware). Project notes that describe this image are updated to match.
@@ -496,4 +496,4 @@ A one-page list to tick off after a recovery. Each line points to the section wi
 | ☐ | GitHub | First image published, Docker Hub description run once | 9 |
 | ☐ | GitHub | Rulesets imported: `protect-main`, `protect-develop`, `protect-tags` | 8 |
 | ☐ | GitHub | Protection and tags verified | 10 |
-| ☐ | GitHub | Gate, VEX file, Dependabot rule, weekly run, drift issue and first release checked | 13 |
+| ☐ | GitHub | Gate, VEX file, Dependabot rule, weekly run, Upkeep and first release checked | 13 |

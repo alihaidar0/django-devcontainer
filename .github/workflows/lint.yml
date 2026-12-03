@@ -10,13 +10,12 @@
 #                commit, and the release notes are built from those titles)
 #    hadolint    docker/Dockerfile.dev (config: .hadolint.yaml)
 #    ShellCheck  scripts/*.sh, tests/*.sh, .github/scripts/*.sh (preinstalled on the runner)
-#    actionlint  .github/workflows/* (config: .github/actionlint.yaml; version
-#                pinned below, newer releases reported by dependency-drift.yml)
-#    zizmor      security audit of .github/workflows/* (version pinned below,
-#                newer releases reported by dependency-drift.yml)
+#    actionlint  .github/workflows/* (config: .github/actionlint.yaml)
+#    zizmor      security audit of .github/workflows/*
+#                (both pinned in .github/requirements-lint.txt, bumped by Dependabot)
 #    script tests .github/scripts/test-reserve-tag.sh, test-check-rebuild.sh and
-#                test-release-notes.sh (stubbed curl, gh and docker), plus a
-#                syntax check of the drift script
+#                test-release-notes.sh (stubbed curl, gh and docker), and
+#                test-upkeep.py (the Upkeep file edits, offline)
 #    format     LF line endings, no trailing whitespace, final newline
 #                (a CRLF shell_setup.sh breaks the image build)
 #    README sync aliases, pinned CLIs, Python/PostgreSQL/Debian versions, the
@@ -87,25 +86,34 @@ jobs:
       - name: Test the release notes
         run: bash .github/scripts/test-release-notes.sh
 
-      - name: Syntax check (drift script)
-        run: python3 -m py_compile .github/scripts/check_drift.py
+      # The file edits of the weekly Upkeep run, checked offline against the
+      # files in this commit (no network, no GitHub API).
+      - name: Test the upkeep script
+        run: python3 .github/scripts/test-upkeep.py
 
+      # actionlint and zizmor are pinned in .github/requirements-lint.txt, where
+      # Dependabot's pip ecosystem bumps them: a new release (which can add checks
+      # that fail on unchanged workflows) reaches Lint only through a pull request.
+      # actionlint-py is a source package that fetches the official actionlint
+      # binary of its release while it installs.
+      - name: Install the linters
+        env:
+          VENV: ${{ runner.temp }}/lint-tools
+        run: |
+          python3 -m venv "$VENV"
+          "$VENV/bin/pip" install --disable-pip-version-check --no-cache-dir --quiet \
+            -r .github/requirements-lint.txt
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+
+      # Uses the runner's ShellCheck for run: scripts (config: .github/actionlint.yaml).
       - name: actionlint
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
-        with:
-          # Pinned: the action defaults to the newest actionlint, which can fail Lint
-          # on a day nothing here changed. dependency-drift.yml reports newer
-          # releases in its weekly issue; bump this line in a PR.
-          version: 1.7.12
+        run: actionlint -version && actionlint -no-color
 
       # Security audit of the workflows (template injection, over-broad permissions,
       # unpinned actions, credential persistence, ...). Offline: no online audits,
-      # which need a token and only add advisories. pipx is on the runner image.
-      # Pinned like actionlint: a new release can add audits that fail on a day
-      # nothing here changed. dependency-drift.yml reports newer releases; bump
-      # the version in a PR.
+      # which need a token and only add advisories.
       - name: zizmor
-        run: pipx run zizmor==1.33.1 --offline --min-severity medium .github/workflows
+        run: zizmor --version && zizmor --offline --min-severity medium .github/workflows
 
       # Mirrors the rules in .editorconfig / .gitattributes that tooling can
       # verify reliably. Markdown is skipped for trailing whitespace (a line

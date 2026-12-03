@@ -23,10 +23,10 @@ Why this repository works the way it does. Each entry says what was decided, why
 
 ### 3. Python follows Django
 
-- **Decision:** the image uses the newest Python minor that Django officially supports (3.12–3.15 today, from the [Django FAQ](https://docs.djangoproject.com/en/stable/faq/install/) and the classifiers Django publishes on PyPI), on the latest patch. Dependabot proposes Python **patch** updates only; the weekly drift check announces when Django supports a new minor, and the move is then manual.
+- **Decision:** the image uses the newest Python minor that Django officially supports (from the [Django FAQ](https://docs.djangoproject.com/en/stable/faq/install/) and the classifiers Django publishes on PyPI), on the latest patch. Dependabot proposes Python **patch** updates only; once Django lists a newer minor, the weekly Upkeep run prepares the move on a branch (decision 15).
 - **Why:** a project inherits the image's Python, so a Python Django does not support would put every new project outside what Django tests. Python 3.15 was released in October 2026 and the image waited for Django 6.1.3, the first release to list it.
 - **Rejected:** following the newest Python released (a release candidate was once merged that way); a Dependabot `versions` range (its Docker range syntax is only loosely documented, `update-types` is explicit).
-- **Where:** `docker/Dockerfile.dev` (the `FROM python:` line and its comment), the `ignore` rule in `.github/dependabot.yml`, `.github/scripts/check_drift.py`, the Python check in `tests/smoke.sh`.
+- **Where:** `docker/Dockerfile.dev` (the `FROM python:` line and its comment), the `ignore` rule in `.github/dependabot.yml`, `.github/scripts/upkeep.py`, the Python check in `tests/smoke.sh`.
 
 ### 4. uv is the installer; the image has no pip and almost no global tools
 
@@ -55,10 +55,10 @@ Why this repository works the way it does. Each entry says what was decided, why
 
 ### 8. Starship is pinned, with checksums kept in the repository
 
-- **Decision:** `scripts/shell_setup.sh` names one Starship version and the SHA-256 of each architecture's release tarball, and the build fails if a download does not match. A weekly drift issue reports a newer release that is at least 7 days old; moving to it is a pull request that changes the version and both checksums, computed from the downloaded tarballs and compared with the digests GitHub shows for the release assets.
+- **Decision:** `scripts/shell_setup.sh` names one Starship version and the SHA-256 of each architecture's release tarball, and the build fails if a download does not match. The weekly Upkeep run prepares each release that is at least 7 days old on a branch: it computes both checksums from the downloaded tarballs, requires them to equal the digests GitHub reports for the release assets, and changes the version, both checksums and the README; the merge is a reviewed pull request.
 - **Why:** running a downloaded install script as root is the pattern supply-chain guidance warns against, and the Dockerfile already avoids it for uv. A checksum published next to the tarball would vouch for a tampered release too, so the checksums live here, where a change needs a review. The weekly rebuild used to publish whatever the newest release was, with no review and no cooldown, while every other dependency waits 7 days; this gives Starship the same treatment.
 - **Rejected:** the earlier design (newest release on every build, checked against the checksum published with it), which left a compromised release one weekly rebuild away from `latest`. The cost of pinning is one pull request per Starship release.
-- **Where:** `scripts/shell_setup.sh`, `.github/scripts/check_drift.py` (the Starship row), the `Starship` line of the README (`Lint` checks the version).
+- **Where:** `scripts/shell_setup.sh`, `.github/scripts/upkeep.py` (`check_starship`), the `Starship` line of the README (`Lint` checks the version).
 
 ### 9. `apt-get upgrade` on every build
 
@@ -92,8 +92,8 @@ Why this repository works the way it does. Each entry says what was decided, why
 - **Decision:** publishing uses Docker's reusable builder (native amd64 and arm64 runners, no emulation, SBOM, keyless Sigstore-signed provenance). The gate before publishing fails on CRITICAL findings with a fix; the scan after publishing is informational and feeds the Security tab with HIGH and CRITICAL findings that have a fix. Every Monday a third scan runs the same gate as the first on the `latest` that is on Docker Hub, and a failure opens the tracking issue (decision 14).
 - **Why:** a development image deliberately carries compilers, so a blocking scan of everything would block every release; a blocking scan of the worst findings that can be fixed does not. The weekly scan exists because the other two look at an image once, on the day it is built: a vulnerability disclosed later in something a rebuild cannot fix (`gh`, uv and Starship are Go and Rust binaries) would otherwise stay unnoticed until the next release.
 - **Accepted findings:** `.github/vex.openvex.json` (one package version each, with the reason) and `.github/trivy-ignore.rego` (the kernel-headers package, which a container never runs, with the reason).
-- **Workflows and build inputs are audited and pinned:** `Lint` runs zizmor (`--offline --min-severity medium`, pinned like actionlint) over the workflow files, which catches an injection or an over-broad permission in a future change. Line 1 of the Dockerfile pins the build frontend (`# syntax=docker/dockerfile:X.Y.Z@sha256:…`) instead of a moving `:1` tag, so a frontend release reaches the build only through a pull request. Neither version is visible to Dependabot, so the weekly drift issue compares both (decision 15).
-- **Where:** `docker.yml` (`publish`, `scan`, `scan-published`), `lint.yml` (zizmor step), `docker/Dockerfile.dev` (line 1).
+- **Workflows and build inputs are audited and pinned:** `Lint` runs zizmor (`--offline --min-severity medium`) over the workflow files, which catches an injection or an over-broad permission in a future change. Line 1 of the Dockerfile pins the build frontend (`# syntax=docker/dockerfile:X.Y.Z@sha256:…`) instead of a moving `:1` tag, so a frontend release reaches the build only through a pull request. zizmor and actionlint are pinned in `.github/requirements-lint.txt`, which Dependabot bumps; the frontend is invisible to Dependabot, so the weekly Upkeep run prepares its updates (decision 15).
+- **Where:** `docker.yml` (`publish`, `scan`, `scan-published`), `lint.yml` (zizmor step), `.github/requirements-lint.txt`, `docker/Dockerfile.dev` (line 1).
 
 ### 14. The weekly rebuild check, and why it dispatches
 
@@ -103,11 +103,12 @@ Why this repository works the way it does. Each entry says what was decided, why
 - **Alternative:** delete the dispatch job and the check only reports; every publish is then a human merge. That is the choice made by repositories that publish only on release.
 - **Where:** `docker.yml` (`rebuild-check`, `scan-published`, `dispatch-build`, `report-failure`), `.github/scripts/check-rebuild.sh` and its tests.
 
-### 15. What Dependabot cannot see is watched by a weekly issue
+### 15. What Dependabot cannot update is prepared on a branch every week
 
-- **Decision:** `dependency-drift.yml` compares the PostgreSQL major, the Debian release in the python image tag, the Python minor (against what Django supports), the actionlint and zizmor versions pinned in `lint.yml`, the Starship version pinned in `shell_setup.sh` (against the newest release that is at least 7 days old) and the Dockerfile syntax frontend pinned on line 1 with upstream, and keeps one issue up to date; it closes itself when nothing is behind.
-- **Why:** those pins are not in a manifest Dependabot reads, or, for Python, Dependabot is deliberately limited to patches. Starship uses the same 7-day cooldown as Dependabot, so a brand-new release is only noted.
-- **Where:** `.github/workflows/dependency-drift.yml`, `.github/scripts/check_drift.py`.
+- **Decision:** every pin is updated by a bot. Dependabot covers the actions, the python and uv images, the image's CLIs and the linters (`.github/requirements-lint.txt`, moved out of `lint.yml` for this). The weekly **Upkeep** run (`upkeep.yml`) covers the rest: Starship and the Dockerfile syntax frontend (releases at least 7 days old), the Python minor (once Django lists it), the PostgreSQL major (once PGDG ships its client) and the Debian release (once the python image and PGDG support it). For each it makes the edits on a `deps/<name>-<version>` branch, in one commit signed by GitHub, and keeps one issue with a link per branch; the owner opens the pull request, CI checks it, and it merges with the monthly Dependabot pass. What a workflow token cannot change (workflow files, repository settings) is reported in the same issue: a newer image behind `ubuntu-latest`, the actionlint runner-label workaround, and the repository description.
+- **Why:** an issue that asks for a hand edit means checksums, digests and README lines typed by hand, months apart, from instructions; a script that makes the edit, tested on every PR (`test-upkeep.py` runs the README sync on each automated edit), makes the same change every time. The pull request stays a human step because one opened with the workflow token never starts `Lint` or `Image tests`, and enabling "Allow GitHub Actions to create and approve pull requests" would widen what every workflow token can do.
+- **Rejected:** Renovate, whose regex managers could bump the Starship version but not compute its checksums, and which would run a second update bot next to Dependabot; a GitHub App token to open the pull requests (another secret to rotate, for one click a month); the previous report-only drift issue.
+- **Where:** `.github/workflows/upkeep.yml`, `.github/scripts/upkeep.py`, `.github/scripts/test-upkeep.py`, `.github/requirements-lint.txt`.
 
 ## Branches and automation
 
