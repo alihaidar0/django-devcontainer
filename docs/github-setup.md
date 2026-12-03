@@ -168,6 +168,7 @@ The default branch is `develop`, the integration branch. New pull requests, Depe
 | Allow actions created by GitHub | On (covers `actions/*` and `github/codeql-action/*`) |
 | Allow Marketplace actions by verified creators | Off |
 | Allowed actions and reusable workflows (one per line) | `docker/*`, `aquasecurity/trivy-action@*`, `aquasecurity/setup-trivy@*`, `hadolint/hadolint-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `crazy-max/ghaction-github-labeler@*`, `peter-evans/dockerhub-description@*`, `google-github-actions/auth@*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` |
+| Require actions to be pinned to a full-length commit SHA | On |
 | Fork pull request workflows from outside collaborators | **Require approval for all outside collaborators** |
 | Send write tokens or secrets to fork pull request workflows | Off |
 | Workflow permissions | **Read repository contents and packages permissions** |
@@ -176,16 +177,28 @@ The default branch is `develop`, the integration branch. New pull requests, Depe
 
 `aquasecurity/setup-trivy` is needed because `trivy-action` calls it internally: GitHub checks every action that an allowed action uses, not only the ones the workflow names, and the first run fails with "The action aquasecurity/setup-trivy@… is not allowed" without it. The last four entries of the allowed list are not used by this repository: Docker's reusable builder mentions them for registry identities (cloud sign-in) that stay switched off here. GitHub's policy can reject a workflow over any action that a called workflow references, so they are allowed to avoid a start-up failure. `azure/login` and `chainguard-dev/setup-chainctl` arrived with builder v1.18.0: until they were allowed, every `Docker` run on the bump PR ended in `startup_failure` and the required `Image tests` check stayed at "Expected — waiting for status to be reported". If a run is refused with "action is not allowed", the message names the action: add it to the list, and pin it to a full commit SHA in the workflow.
 
+Keep the list to what runs: when the last workflow (or workflow it calls) that uses an action goes, remove its entry. The linters are not actions: actionlint and zizmor are installed from PyPI (`.github/requirements-lint.txt`), so they need no entry. To compare the list with what runs, list the actions of the workflows and of the two third-party pieces that call others (the reusable builder and `trivy-action`), at the SHAs pinned in `docker.yml`:
+
+```bash
+grep -rhoE 'uses: [^@ ]+' .github/workflows | sort -u
+B=$(grep -oE 'github-builder/.github/workflows/build.yml@[0-9a-f]{40}' .github/workflows/docker.yml | cut -d@ -f2)
+gh api "repos/docker/github-builder/contents/.github/workflows/build.yml?ref=$B" --jq .content | base64 -d | grep -oE 'uses: [^@ ]+' | sort -u
+T=$(grep -oE 'aquasecurity/trivy-action@[0-9a-f]{40}' .github/workflows/docker.yml | head -1 | cut -d@ -f2)
+gh api "repos/aquasecurity/trivy-action/contents/action.yaml?ref=$T" --jq .content | base64 -d | grep -oE 'uses: [^@ ]+' | sort -u
+```
+
+Every non-GitHub action in that output must match an entry (`docker/*` covers the Docker ones), and every entry must match something in it.
+
 Every workflow also declares its own `permissions:` block (default `contents: read`); jobs that need more request it explicitly: the `Reserve image tag` job and the release job (`contents: write`, to create the git tag and the release), the `Start the rebuild on main` job (`actions: write`, to dispatch the build), Upkeep's `updates` job (`contents: write`, to create `deps/…` branches), Upkeep's issue job and the labels job (`issues: write`), the scan job (`security-events: write`), and the publish job (`id-token: write` for keyless signing, no secret involved). A job can request more than the repository default; nothing else is granted.
 
-**Optional hardening, after the first green publish:** tick **Require actions to be pinned to a full-length commit SHA**. Every action and the reusable builder in this repository are already pinned. If a later run fails because a third-party workflow refers to an unpinned action, untick it again.
+**Require actions to be pinned to a full-length commit SHA** is on: every action and the reusable builder in this repository are pinned, and so are the actions they call. On a new repository, tick it after the first green publish; if a later run fails because a third-party workflow refers to an unpinned action, untick it until that workflow is fixed upstream.
 
 ### 4.2 The other Actions pages
 
 | Page (Settings → Actions →) | Expected |
 | --- | --- |
 | Runners | None to add. GitHub-hosted amd64 and arm64 runners are free for public repositories |
-| Caches (also under the repository's Actions tab) | Delete all caches for a cold start after a reset (`gh cache delete --all`) |
+| Caches (also under the repository's Actions tab) | Mostly Trivy's vulnerability database, about 1 GB per day and branch: close to the 10 GB limit is normal, GitHub evicts the least recently used entries. Delete all caches for a cold start after a reset (`gh cache delete --all`) |
 | Variables (under Secrets and variables) | None |
 
 Workflows run on explicit runner images (`ubuntu-26.04`, and `ubuntu-26.04-arm` for arm64), never `ubuntu-latest`. Moving to a newer image is a deliberate edit of the `runs-on:` lines and `.github/actionlint.yaml`; the **Upkeep** issue says when GitHub moves `ubuntu-latest` to a newer image.
@@ -325,7 +338,7 @@ gh api repos/$R/code-scanning/default-setup
 | --- | --- |
 | General | `default_branch` is `develop`, `visibility` is `public`, `merge` is `true`, `squash` and `rebase` are `false`, `delete_branch_on_merge` is `true`, `merge_title` is `PR_TITLE` and `merge_message` is `PR_BODY` |
 | Rulesets | `protect-main`, `protect-develop` and `protect-tags`, all `active` |
-| Actions permissions | `enabled` is `true` and `allowed_actions` is `selected`; the selected list matches section 4.1 |
+| Actions permissions | `enabled` is `true`, `allowed_actions` is `selected` and `sha_pinning_required` is `true`; the selected list has `github_owned_allowed` `true`, `verified_allowed` `false` and exactly the twelve patterns of section 4.1 |
 | Workflow token | `default_workflow_permissions` is `read` and `can_approve_pull_request_reviews` is `false` |
 | Environments | `0` |
 | Secrets | `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` only |
