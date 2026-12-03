@@ -343,6 +343,12 @@ updates the Docker Hub page with it. `GITHUB_TOKEN` is automatic.
 - Every action — and the reusable builder workflow — pinned to a **full commit
   SHA** with a `# vX.Y.Z` comment; Dependabot bumps both. Resolve a SHA with
   `git ls-remote https://github.com/<owner>/<repo>.git refs/tags/<tag>`.
+- The repository allows only GitHub's own actions and a short list of others,
+  each pinned to a full SHA (Settings → Actions → General; the list and how to
+  check it are in [`docs/github-setup.md`](../docs/github-setup.md) §4.1). A new
+  action, or a new one called by the reusable builder or `trivy-action`, must be
+  added there first or the run fails at start-up; an action no workflow uses any
+  more is removed from it.
 - Explicit runner images (`ubuntu-26.04`, `ubuntu-26.04-arm`), never
   `ubuntu-latest`, so the OS changes only in a reviewed PR. Dependabot does not
   bump runner labels and a workflow token may not edit workflow files, so the
