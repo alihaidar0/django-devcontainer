@@ -370,7 +370,7 @@ newest at build time.
 **uv:** a Dependabot PR bumps the pinned image (tag and digest). uv is pre-1.0, so
 read the PR's release notes before merging a minor version.
 
-**Starship:** pinned to 1.27.0, with the SHA-256 of each architecture's archive
+**Starship:** pinned to 1.28.0, with the SHA-256 of each architecture's archive
 kept in `scripts/shell_setup.sh` (not the one published with the release). Upkeep
 prepares each new release as above.
 
