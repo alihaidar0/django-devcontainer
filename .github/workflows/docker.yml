@@ -428,7 +428,7 @@ jobs:
     # reserve-tag carries the publish conditions; it is skipped when nothing
     # should be published, and a skipped need skips this job too.
     if: ${{ !cancelled() && needs.reserve-tag.result == 'success' }}
-    uses: docker/github-builder/.github/workflows/build.yml@bb1eb9fb69408ac52395fb21f49c6b52d564529a # v1.20.0
+    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
     permissions:
       contents: read
       id-token: write   # keyless (Sigstore) signing of the provenance attestation
