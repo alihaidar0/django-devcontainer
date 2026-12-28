@@ -27,15 +27,15 @@ set -euo pipefail
 # assets, then changes the version, both checksums and the README on a branch.
 # The edit keeps this format: one starship_version line, and each
 # starship_target line followed by its starship_sha line.
-starship_version="1.28.0"
+starship_version="1.28.1"
 case "$(dpkg --print-architecture)" in
   amd64)
     starship_target=x86_64-unknown-linux-musl
-    starship_sha=fbb1a6b10f148b0cc7a174601430d0f29b80df2a115f2ab2cfc3b1c744df0e04
+    starship_sha=e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168
     ;;
   arm64)
     starship_target=aarch64-unknown-linux-musl
-    starship_sha=d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499
+    starship_sha=d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4
     ;;
   *) echo "Unsupported architecture for Starship: $(dpkg --print-architecture)" >&2; exit 1 ;;
 esac
